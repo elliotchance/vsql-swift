@@ -88,6 +88,10 @@ jobs:
     container: swift:6.2-noble
     steps:
       - uses: actions/checkout@v7
-      - run: swift test --enable-code-coverage
+      # The coverage counters aren't atomic, so tests that run at the same
+      # time can lose counts. A line's count can be the difference of two
+      # counters, which can then be 0 (Types.swift:56 was reported as
+      # uncovered, although types() ran). So the tests run one at a time.
+      - run: swift test --enable-code-coverage --no-parallel
       # Every line of Sources/VSQL is covered by the tests.
       - run: swift scripts/check-coverage.swift "$(swift test --show-codecov-path)"
