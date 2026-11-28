@@ -41,6 +41,14 @@ jobs:
       - run: swift test
       - run: swift test -c release
       - run: swift run Example
+      # A test process that crashes leaves a crash report (with the stack of
+      # every thread), which is the only way to see where it crashed.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash-reports-macos-${{ matrix.arch }}
+          path: ~/Library/Logs/DiagnosticReports/*.ips
+          if-no-files-found: ignore
 
   ios:
     name: iOS Simulator (ARM64)
@@ -60,6 +68,14 @@ jobs:
       - run: >-
           xcodebuild test -scheme vsql-swift-Package -destination "id=$SIMULATOR"
           -configuration Release ENABLE_TESTABILITY=YES
+      # A test process that crashes leaves a crash report (with the stack of
+      # every thread), which is the only way to see where it crashed.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash-reports-ios
+          path: ~/Library/Logs/DiagnosticReports/*.ips
+          if-no-files-found: ignore
 
   windows:
     name: Windows (x86-64)
