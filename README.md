@@ -98,9 +98,9 @@ try db.transaction { db in
 }
 ```
 
-Transactions are `READ COMMITTED` unless another isolation level (or a read
-only transaction) is given with
-`db.transaction(isolation: .serializable, readOnly: true)`. vsql's transactions
+Transactions are `READ COMMITTED` (or the connection's `isolationLevel`
+option) unless another isolation level (or a read only transaction) is given
+with `db.transaction(isolation: .serializable, readOnly: true)`. vsql's transactions
 are `READ COMMITTED` or `SERIALIZABLE`: `READ UNCOMMITTED` is `READ COMMITTED`
 (and read only), and `REPEATABLE READ` is `SERIALIZABLE`.
 
@@ -120,6 +120,31 @@ try db.transaction { db in
 
 Savepoints can be nested (and named, with `db.savepoint("name")`). A savepoint
 outside of a transaction starts one, which is committed when it's released.
+
+## Connection options
+
+A connection can be opened with options, and an option that's `nil` has vsql's
+default:
+
+```swift
+let db = try Connection(
+    path: "test.vsql",
+    options: ConnectionOptions(lockTimeout: .seconds(1), cacheSize: 10000))
+```
+
+| Option               | Sets                                                               | Default        |
+|----------------------|--------------------------------------------------------------------|----------------|
+| `lockTimeout`        | how long a `SERIALIZABLE` transaction waits for another connection before 40001 (0 doesn't wait) | 5 seconds |
+| `createIndexTimeout` | how long `CREATE INDEX` waits before 55P03                         | 60 seconds     |
+| `isolationLevel`     | the isolation level of statements outside a transaction, and of a transaction without one | `SERIALIZABLE` (`READ COMMITTED` for a transaction) |
+| `cacheSize`          | the number of pages of the file kept in memory (0 for none)        | 2000           |
+| `pageSize`           | the size of a page (17 to 65535 octets) of a new file or memory    | 4096           |
+| `fullFsync`          | whether a file is synced with `F_FULLFSYNC` on macOS               | `false`        |
+
+A value that vsql doesn't accept, such as a negative timeout, is an error
+`HY024` when the connection is opened. `READ UNCOMMITTED` makes every
+statement read only, and can't connect to a new file or memory yet
+([vsql#1947](https://github.com/elliotchance/vsql/issues/1947)).
 
 ## Types
 
