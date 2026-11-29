@@ -32,26 +32,31 @@ public final class Connection {
     private var inTransaction = false
     private var statements: [WeakStatement] = []
 
+    /// The isolation level of a transaction that doesn't have one.
+    private let defaultIsolation: IsolationLevel
+
     /// Opens a database file, which is created if it doesn't exist.
-    public convenience init(path: String) throws {
-        try self.init(name: path)
+    public convenience init(path: String, options: ConnectionOptions = ConnectionOptions()) throws {
+        try self.init(name: path, options: options)
     }
 
     /// Opens a database file, which is created if it doesn't exist.
-    public convenience init(url: URL) throws {
-        try self.init(name: url.path)
+    public convenience init(url: URL, options: ConnectionOptions = ConnectionOptions()) throws {
+        try self.init(name: url.path, options: options)
     }
 
     /// Opens a database that only exists in memory, for the life of the
     /// connection. Each connection to memory is a different database.
-    public convenience init() throws {
-        try self.init(name: ":memory:")
+    public convenience init(options: ConnectionOptions = ConnectionOptions()) throws {
+        try self.init(name: ":memory:", options: options)
     }
 
-    private init(name: String) throws {
+    private init(name: String, options: ConnectionOptions) throws {
+        defaultIsolation = options.isolationLevel ?? .readCommitted
         env = try allocEnv()
         do {
             dbc = try allocDbc(env)
+            try options.set(dbc)
             try connect(dbc, name)
         } catch {
             // dbc is set when it was allocated.
@@ -259,16 +264,19 @@ public final class Connection {
     /// }
     /// ```
     ///
+    /// The isolation level is ``ConnectionOptions/isolationLevel`` if it isn't
+    /// given (or READ COMMITTED if that isn't set either).
+    ///
     /// A READ UNCOMMITTED transaction is always read only (READ WRITE can't be
     /// used with READ UNCOMMITTED), see ``IsolationLevel``. `START TRANSACTION`,
     /// `COMMIT` and `ROLLBACK` can't be executed as statements, and
     /// transactions can't be nested (see ``savepoint(_:_:)``).
     @discardableResult
     public func transaction<T>(
-        isolation: IsolationLevel = .readCommitted, readOnly: Bool = false,
+        isolation: IsolationLevel? = nil, readOnly: Bool = false,
         _ body: (Connection) throws -> T
     ) throws -> T {
-        try startTransaction(isolation: isolation, readOnly: readOnly)
+        try startTransaction(isolation: isolation ?? defaultIsolation, readOnly: readOnly)
         let result: T
         do {
             result = try body(self)
@@ -306,7 +314,7 @@ public final class Connection {
     public func savepoint<T>(_ name: String? = nil, _ body: (Savepoint) throws -> T) throws -> T {
         let startsTransaction = !inTransaction
         if startsTransaction {
-            try startTransaction(isolation: .readCommitted, readOnly: false)
+            try startTransaction(isolation: defaultIsolation, readOnly: false)
         }
         savepointDepth += 1
         defer { savepointDepth -= 1 }

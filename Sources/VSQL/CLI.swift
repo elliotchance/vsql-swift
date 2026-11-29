@@ -201,6 +201,16 @@ func setAutocommitOn(_ dbc: SQLHDBC) throws {
         CLI.handleDbc, dbc)
 }
 
+/// Sets one of the SQL_ATTR_VSQL_* connection options, which is an SQLINTEGER
+/// (that libvsql copies), before the connection is established.
+func setConnectOption(_ dbc: SQLHDBC, _ attribute: Int32, _ value: Int) throws {
+    vsql_swift_prepare_thread()
+    guard var v = SQLINTEGER(exactly: value) else {
+        throw SQLError(sqlstate: "HY024", message: "invalid attribute value")
+    }
+    try check(SQLSetConnectAttr(dbc, SQLINTEGER(attribute), &v, 0), CLI.handleDbc, dbc)
+}
+
 /// Reads a string from SQLGetInfo.
 func getInfo(_ dbc: SQLHDBC, _ infoType: Int32) throws -> String {
     vsql_swift_prepare_thread()
@@ -336,11 +346,11 @@ func execute(_ stmt: SQLHSTMT, _ parameters: [Parameter]) throws {
             indicator.pointee = utf8.isEmpty ? CLI.nts : try length(utf8.count, "parameter")
             bufferLength = max(indicator.pointee, 0)
         case .binary(let b):
-            // An empty binary string has a length of 0, which only needs a
-            // pointer.
+            // libvsql rejects a binary string with a length of 0, so an empty
+            // one is null terminated (one NUL byte), like an empty string.
             pointer = copy(b)
-            indicator.pointee = try length(b.count, "parameter")
-            bufferLength = indicator.pointee
+            indicator.pointee = b.isEmpty ? CLI.nts : try length(b.count, "parameter")
+            bufferLength = max(indicator.pointee, 0)
         }
         try check(
             SQLBindParameter(
