@@ -85,6 +85,10 @@ public enum VSQLError: Error, Hashable, Sendable, CustomStringConvertible {
     /// type.
     case conversionFailed(column: Int, name: String, type: SQLType, reason: ConversionError)
 
+    /// The value of an argument (starting at 0) of a custom function can't be
+    /// converted to a Swift type.
+    case argumentConversionFailed(index: Int, reason: ConversionError)
+
     public var description: String {
         switch self {
         case .invalidParameter(let index, let reason):
@@ -95,6 +99,8 @@ public enum VSQLError: Error, Hashable, Sendable, CustomStringConvertible {
             return "there's no column named \(name)"
         case .conversionFailed(let column, let name, let type, let reason):
             return "column \(column) (\(name), \(type)): \(reason)"
+        case .argumentConversionFailed(let index, let reason):
+            return "argument \(index): \(reason)"
         }
     }
 }

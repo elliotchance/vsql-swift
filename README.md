@@ -146,6 +146,83 @@ A value that vsql doesn't accept, such as a negative timeout, is an error
 statement read only, and can't connect to a new file or memory yet
 ([vsql#1947](https://github.com/elliotchance/vsql/issues/1947)).
 
+## Custom functions
+
+A Swift function can be the body of an SQL function of a connection. It's
+registered with a `CREATE FUNCTION` whose body is `EXTERNAL`, which must have
+`LANGUAGE C` and `NO SQL`:
+
+```swift
+try db.createFunction(
+    """
+    CREATE FUNCTION no_pennies(amount DOUBLE PRECISION)
+    RETURNS DOUBLE PRECISION LANGUAGE C NO SQL EXTERNAL
+    """
+) { args in
+    guard let amount: Double = try args.get(0) else {
+        return nil // NULL
+    }
+    if amount < 0 {
+        throw SQLError(sqlstate: "22003", message: "amount is negative")
+    }
+    return (amount * 20).rounded() / 20
+}
+
+try db.execute("CREATE TABLE products (product_name VARCHAR(50), price DOUBLE PRECISION)")
+try db.execute("INSERT INTO products (product_name, price) VALUES (?, ?)", "Coffee", 3.42)
+
+for row in try db.query("SELECT product_name, no_pennies(price) AS total FROM products") {
+    print(try row.get(0) as String, try row.get(1) as Double) // Coffee 3.4
+}
+```
+
+The arguments are the types of the parameters, and the result is cast to the
+return type. A function is only found when its arguments are the same types as
+its parameters (an `INTEGER` doesn't match a `SMALLINT` parameter), so a
+literal such as `1.23` (a `NUMERIC`) has to be cast:
+`no_pennies(CAST(1.23 AS DOUBLE PRECISION))`, and so does a `?` argument.
+A datetime result is formatted for the return type, so a `Date` can be
+returned for a `DATE`, for example. A thrown `SQLError` fails the
+statement with its SQLSTATE, and any other error with `38000` (external
+routine exception). With `RETURNS NULL ON NULL INPUT`, the function isn't
+called when an argument is NULL, and the result is NULL.
+
+A custom function is called while the statement that uses it is running, so it
+must not use the connection. It's kept until the connection is closed.
+
+## Virtual tables
+
+A Swift function can provide the rows of a table. It's registered with a
+`CREATE VIRTUAL TABLE`, which only has the name of the table, and the name and
+type of each column:
+
+```swift
+try db.createVirtualTable(
+    "CREATE VIRTUAL TABLE produce (name VARCHAR(50), price NUMERIC(5, 2), organic BOOLEAN, picked DATE)"
+) { batch in
+    try batch.addRow("Apple", "0.42", true, SQLDate(year: 2026, month: 11, day: 20))
+    try batch.addRow("Banana", "0.28", false, SQLDate(year: 2026, month: 11, day: 25))
+    try batch.addRow("Avocado", "1.67", true, nil) // picked is NULL
+    try batch.end()
+}
+
+for row in try db.query("SELECT name, price, picked FROM produce WHERE organic ORDER BY price") {
+    let picked: SQLDate? = try row.get(2)
+    print(try row.get(0) as String, try row.get(1) as String, picked.map(\.description) ?? "NULL")
+}
+// Apple 0.42 2026-11-20
+// Avocado 1.67 NULL
+```
+
+Each value is cast to the type of its column (a datetime is formatted for it).
+Each time the table is read, the function is called again and again (with
+`batch.number` from 0) until it calls `batch.end()`, so the rows can be added
+in batches.
+
+A virtual table's function is called while the statement that reads the table
+is running, so it must not use the connection. It's kept until the connection
+is closed.
+
 ## Types
 
 | SQL                              | Swift                                       |

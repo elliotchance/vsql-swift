@@ -550,3 +550,162 @@ func getBinary(_ stmt: SQLHSTMT, _ n: Int) throws -> [UInt8]? {
     value.removeLast(value.count - (start + rest))
     return value
 }
+
+// MARK: - Custom functions and virtual tables
+
+/// A VSQL routine that was called from a custom function or virtual table
+/// failed. It has already set the exception condition of the call, so the C
+/// function only has to return SQL_ERROR.
+struct RoutineFailed: Error {}
+
+private func checkRoutine(_ rc: SQLRETURN) throws {
+    guard rc == CLI.success || rc == CLI.successWithInfo else {
+        throw RoutineFailed()
+    }
+}
+
+func createFunction(
+    _ dbc: SQLHDBC, _ createFunction: String, _ function: VSQLFUNCTION,
+    _ userData: UnsafeMutableRawPointer
+) throws {
+    vsql_swift_prepare_thread()
+    try withSQLString(createFunction, "CREATE FUNCTION") { (s, n: SQLSMALLINT) in
+        try check(VSQLCreateFunction(dbc, s, n, function, userData), CLI.handleDbc, dbc)
+    }
+}
+
+func createVirtualTable(
+    _ dbc: SQLHDBC, _ createTable: String, _ function: VSQLTABLEFUNCTION,
+    _ userData: UnsafeMutableRawPointer
+) throws {
+    vsql_swift_prepare_thread()
+    try withSQLString(createTable, "CREATE VIRTUAL TABLE") { (s, n: SQLSMALLINT) in
+        try check(VSQLCreateVirtualTable(dbc, s, n, function, userData), CLI.handleDbc, dbc)
+    }
+}
+
+/// Gets a number argument (starting at 1) of a call as `T` (which is
+/// targetType), it's nil for a NULL.
+/// Describes the type of a parameter (starting at 1) of a call, in the same
+/// way as a column.
+func describeArgument(_ call: VSQLHFUNC, _ n: Int) throws -> ColumnDescription {
+    var d = ColumnDescription()
+    try checkRoutine(
+        VSQLDescribeArgument(call, SQLSMALLINT(n), &d.dataType, &d.columnSize, &d.decimalDigits))
+    return d
+}
+
+private func getArgumentNumber<T: Numeric>(
+    _ call: VSQLHFUNC, _ n: Int, _ targetType: Int32, _: T.Type
+) throws -> T? {
+    var value: T = 0
+    var indicator: SQLINTEGER = 0
+    let rc = withUnsafeMutableBytes(of: &value) {
+        VSQLGetArgument(
+            call, SQLSMALLINT(n), SQLSMALLINT(targetType), $0.baseAddress,
+            SQLINTEGER(MemoryLayout<T>.size), &indicator)
+    }
+    try checkRoutine(rc)
+    return indicator == CLI.nullData ? nil : value
+}
+
+func getArgumentInt64(_ call: VSQLHFUNC, _ n: Int) throws -> Int64? {
+    try getArgumentNumber(call, n, SQL_BIGINT, SQLBIGINT.self)
+}
+
+func getArgumentDouble(_ call: VSQLHFUNC, _ n: Int) throws -> Double? {
+    try getArgumentNumber(call, n, SQL_DOUBLE, SQLDOUBLE.self)
+}
+
+func getArgumentFloat(_ call: VSQLHFUNC, _ n: Int) throws -> Float? {
+    try getArgumentNumber(call, n, SQL_REAL, SQLREAL.self)
+}
+
+/// Gets an argument (starting at 1) of a call as a null terminated SQL_CHAR or
+/// an SQL_VARBINARY, it's nil for a NULL. A value that doesn't fit is got
+/// again with a buffer that's big enough, since its whole length is set.
+private func getArgumentBytes(_ call: VSQLHFUNC, _ n: Int, binary: Bool) throws -> [UInt8]? {
+    let terminator = binary ? 0 : 1
+    var buffer: [UInt8] = []
+    var length = 256 - terminator
+    // The value didn't fit in the buffer (or hasn't been got yet).
+    while length + terminator > buffer.count {
+        buffer = [UInt8](repeating: 0, count: length + terminator)
+        var indicator: SQLINTEGER = 0
+        let rc = buffer.withUnsafeMutableBytes {
+            VSQLGetArgument(
+                call, SQLSMALLINT(n), SQLSMALLINT(binary ? SQL_VARBINARY : SQL_CHAR),
+                $0.baseAddress, SQLINTEGER($0.count), &indicator)
+        }
+        try checkRoutine(rc)
+        if indicator == CLI.nullData {
+            return nil
+        }
+        length = Int(indicator)
+    }
+
+    return Array(buffer[..<length])
+}
+
+func getArgumentString(_ call: VSQLHFUNC, _ n: Int) throws -> String? {
+    try getArgumentBytes(call, n, binary: false).map { String(decoding: $0, as: UTF8.self) }
+}
+
+func getArgumentBinary(_ call: VSQLHFUNC, _ n: Int) throws -> [UInt8]? {
+    try getArgumentBytes(call, n, binary: true)
+}
+
+/// Calls a routine with the ValueType, Value and StrLen_or_Ind of a
+/// parameter's data (see `execute`), which are only valid until it returns.
+private func withValue(
+    _ p: Parameter, _ body: (SQLSMALLINT, UnsafeMutableRawPointer?, SQLINTEGER) -> SQLRETURN
+) throws -> SQLRETURN {
+    let valueType = SQLSMALLINT(p.valueType)
+    switch p.data {
+    case .null:
+        return body(valueType, nil, CLI.nullData)
+    case .bigInt(var v):
+        return withUnsafeMutableBytes(of: &v) { body(valueType, $0.baseAddress, 0) }
+    case .double(var v):
+        return withUnsafeMutableBytes(of: &v) { body(valueType, $0.baseAddress, 0) }
+    case .text(let s):
+        // An empty string is a null terminated one, like a parameter.
+        var bytes = Array(s.utf8)
+        let n: SQLINTEGER = bytes.isEmpty ? CLI.nts : try length(bytes.count, "value")
+        bytes.append(0)
+        return bytes.withUnsafeMutableBytes { body(valueType, $0.baseAddress, n) }
+    case .binary(var b):
+        // An empty binary string is null terminated, like a parameter.
+        let n: SQLINTEGER = b.isEmpty ? CLI.nts : try length(b.count, "value")
+        b.append(0)
+        return b.withUnsafeMutableBytes { body(valueType, $0.baseAddress, n) }
+    }
+}
+
+func setResult(_ call: VSQLHFUNC, _ value: Parameter) throws {
+    try checkRoutine(withValue(value) { VSQLSetResult(call, $0, $1, $2) })
+}
+
+func setColumn(_ table: VSQLHTABLE, _ n: Int, _ value: Parameter) throws {
+    let number: SQLSMALLINT = try length(n, "row")
+    try checkRoutine(withValue(value) { VSQLSetColumn(table, number, $0, $1, $2) })
+}
+
+func addRow(_ table: VSQLHTABLE) throws {
+    try checkRoutine(VSQLAddRow(table))
+}
+
+func endTable(_ table: VSQLHTABLE) throws {
+    try checkRoutine(VSQLEndTable(table))
+}
+
+/// Sets the exception condition of a call or table read. A message that's too
+/// long is cut short.
+func setError(_ handle: SQLINTEGER, _ sqlstate: String, _ message: String) {
+    // The SQLSTATE is null terminated.
+    var state = Array(sqlstate.utf8) + [0]
+    let message = String(message.unicodeScalars.prefix(1000))
+    _ = try? withSQLString(message, "message") { (text, n: SQLSMALLINT) in
+        VSQLSetError(handle, &state, text, n)
+    }
+}

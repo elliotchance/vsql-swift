@@ -10,7 +10,8 @@
 #   scripts/update-amalgamation.sh vsql-v1.2.3-amalgamation.zip
 #
 # Only what's needed to compile libvsql is copied: libvsql.c (one file with the
-# C for every OS and architecture), libvsql.h and the licenses. The libraries
+# C for every OS and architecture), libvsql.h, the licenses and VSQL_VERSION
+# (the version of vsql that it's from). The libraries
 # that V used to link libvsql on each OS (LIBVSQL_FLAGS in vsql.mk) are checked
 # against the ones that Package.swift links, since they have to be changed by
 # hand.
@@ -71,7 +72,7 @@ check windows "dbghelp user32 winmm ws2_32 advapi32 bcrypt"
 
 mkdir -p "$target/include" "$target/amalgamation"
 cp "$source/libvsql.h" "$target/include/"
-for name in libvsql.c LICENSE LICENSE-V; do
+for name in libvsql.c LICENSE LICENSE-V VSQL_VERSION; do
   cp "$source/$name" "$target/amalgamation/"
 done
 
