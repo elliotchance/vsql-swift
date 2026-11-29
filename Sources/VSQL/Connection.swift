@@ -35,6 +35,10 @@ public final class Connection {
     /// The isolation level of a transaction that doesn't have one.
     private let defaultIsolation: IsolationLevel
 
+    /// The custom functions and virtual tables, which libvsql uses until the
+    /// connection is closed.
+    private var routines: [AnyObject] = []
+
     /// Opens a database file, which is created if it doesn't exist.
     public convenience init(path: String, options: ConnectionOptions = ConnectionOptions()) throws {
         try self.init(name: path, options: options)
@@ -90,7 +94,10 @@ public final class Connection {
             return
         }
 
-        defer { dbc = CLI.nullHandle }
+        defer {
+            dbc = CLI.nullHandle
+            routines = []
+        }
 
         // The statements are freed first, which closes their cursors.
         for statement in statements {
@@ -122,6 +129,11 @@ public final class Connection {
     func register(_ statement: Statement) {
         statements.removeAll { $0.value == nil }
         statements.append(WeakStatement(value: statement))
+    }
+
+    /// Keeps a custom function or virtual table until the connection is closed.
+    func keep(_ routine: AnyObject) {
+        routines.append(routine)
     }
 
     /// Whether each statement is committed when it finishes, which is false in a
