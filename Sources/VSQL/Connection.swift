@@ -56,7 +56,7 @@ public final class Connection {
     }
 
     private init(name: String, options: ConnectionOptions) throws {
-        defaultIsolation = options.isolationLevel ?? .readCommitted
+        defaultIsolation = options.isolationLevel ?? .serializable
         env = try allocEnv()
         do {
             dbc = try allocDbc(env)
@@ -277,7 +277,9 @@ public final class Connection {
     /// ```
     ///
     /// The isolation level is ``ConnectionOptions/isolationLevel`` if it isn't
-    /// given (or READ COMMITTED if that isn't set either).
+    /// given (or SERIALIZABLE if that isn't set either). A SERIALIZABLE
+    /// transaction waits (up to ``ConnectionOptions/lockTimeout``) for another
+    /// connection's READ WRITE SERIALIZABLE transaction on the same file.
     ///
     /// A READ UNCOMMITTED transaction is always read only (READ WRITE can't be
     /// used with READ UNCOMMITTED), see ``IsolationLevel``. `START TRANSACTION`,
