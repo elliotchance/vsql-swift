@@ -110,6 +110,11 @@ struct ConnectionTests {
             throws: VSQLError.invalidParameter(index: 1, reason: "\"1e5\" isn't a decimal number")
         ) { try db.queryRow(sql, Value.numeric("1e5")) }
         #expect(throws: VSQLError.self) { try db.queryRow(sql, Decimal.nan) }
+
+        // A Double that isn't finite is out of range.
+        let double = "VALUES CAST(? AS DOUBLE PRECISION)"
+        #expect(sqlstate { try db.queryRow(double, Double.nan) } == "22003")
+        #expect(sqlstate { try db.queryRow(double, -Double.infinity) } == "22003")
     }
 
     @Test func errors() throws {

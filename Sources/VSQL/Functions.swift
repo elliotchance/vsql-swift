@@ -37,8 +37,12 @@ extension Connection {
     /// an argument is NULL, unless it's `RETURNS NULL ON NULL INPUT`), on the
     /// same thread, with the arguments as the
     /// types of the parameters (it's only found when the arguments are the
-    /// same types as the parameters). It returns the result (`nil` is NULL), which
-    /// is cast to the return type. If it throws an ``SQLError``, the statement
+    /// same types as the parameters, but a `CLOB` parameter accepts any
+    /// character string and a `BLOB` parameter any binary string). An
+    /// `INTERVAL` argument is an ``SQLInterval``. It returns the result (`nil`
+    /// is NULL), which is cast to the return type (an `INTERVAL` can be an
+    /// ``SQLInterval``, or a string such as `"1-2"`, and a `Double` NaN or
+    /// infinity is an error 22003). If it throws an ``SQLError``, the statement
     /// fails with its SQLSTATE and message (which can't be in class 00, 01 or
     /// 02). Any other error fails with SQLSTATE 38000 (external routine
     /// exception).
