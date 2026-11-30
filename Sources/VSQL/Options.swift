@@ -22,9 +22,8 @@ public struct ConnectionOptions: Hashable, Sendable {
     public var createIndexTimeout: Duration?
 
     /// The isolation level of a statement outside of a transaction, and of a
-    /// ``Connection/transaction(isolation:readOnly:_:)`` without one. vsql's
-    /// default is SERIALIZABLE, but a transaction without an isolation level
-    /// is READ COMMITTED unless this is set.
+    /// ``Connection/transaction(isolation:readOnly:_:)`` without one. The
+    /// default is SERIALIZABLE.
     ///
     /// READ UNCOMMITTED makes every statement read only, and can't connect to
     /// a new file or `:memory:` (08001, vsql#1947).

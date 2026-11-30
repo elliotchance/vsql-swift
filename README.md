@@ -98,11 +98,20 @@ try db.transaction { db in
 }
 ```
 
-Transactions are `READ COMMITTED` (or the connection's `isolationLevel`
-option) unless another isolation level (or a read only transaction) is given
-with `db.transaction(isolation: .serializable, readOnly: true)`. vsql's transactions
+Transactions are `SERIALIZABLE` (or the connection's `isolationLevel` option)
+unless another isolation level (or a read only transaction) is given with
+`db.transaction(isolation: .readCommitted, readOnly: true)`. vsql's transactions
 are `READ COMMITTED` or `SERIALIZABLE`: `READ UNCOMMITTED` is `READ COMMITTED`
 (and read only), and `REPEATABLE READ` is `SERIALIZABLE`.
+
+With one connection, nothing ever waits. vsql allows one `READ WRITE`
+`SERIALIZABLE` transaction on a file at a time, so another connection's waits
+for it (up to `lockTimeout`, then fails with 40001). Separate threads or
+processes take turns, but two connections used on the same thread time out
+while one of them holds a write transaction. Apps that share a file and have
+long transactions can use `.readCommitted`, which never waits, but its commit
+fails with 40001 if a `SERIALIZABLE` writer is active. Either way, retry a
+transaction that fails with 40001.
 
 A savepoint can be rolled back to without rolling back the whole transaction.
 It's released when its closure returns, or rolled back to if it throws:
@@ -136,7 +145,7 @@ let db = try Connection(
 |----------------------|--------------------------------------------------------------------|----------------|
 | `lockTimeout`        | how long a `SERIALIZABLE` transaction waits for another connection before 40001 (0 doesn't wait) | 5 seconds |
 | `createIndexTimeout` | how long `CREATE INDEX` waits before 55P03                         | 60 seconds     |
-| `isolationLevel`     | the isolation level of statements outside a transaction, and of a transaction without one | `SERIALIZABLE` (`READ COMMITTED` for a transaction) |
+| `isolationLevel`     | the isolation level of statements outside a transaction, and of a transaction without one | `SERIALIZABLE` |
 | `cacheSize`          | the number of pages of the file kept in memory (0 for none)        | 2000           |
 | `pageSize`           | the size of a page (17 to 65535 octets) of a new file or memory    | 4096           |
 | `fullFsync`          | whether a file is synced with `F_FULLFSYNC` on macOS               | `false`        |

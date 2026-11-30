@@ -264,8 +264,12 @@ struct ConnectionTests {
 
     @Test func transactions() throws {
         let path = TempPath()
+        // Another connection on the same thread, which is READ COMMITTED so
+        // that it doesn't wait for db's SERIALIZABLE transaction.
         func count() throws -> Int? {
-            try Connection(path: path.path).queryValue("SELECT COUNT(*) FROM foo")
+            try Connection(
+                path: path.path, options: ConnectionOptions(isolationLevel: .readCommitted)
+            ).queryValue("SELECT COUNT(*) FROM foo")
         }
 
         let db = try Connection(path: path.path)
