@@ -144,6 +144,66 @@ struct FunctionTests {
         try check("INTEGER", nil, .null)
     }
 
+    @Test func intervals() throws {
+        // The example in the README.
+        try db.createFunction(
+            """
+            CREATE FUNCTION add_month(i INTERVAL YEAR TO MONTH)
+            RETURNS INTERVAL YEAR TO MONTH LANGUAGE C NO SQL EXTERNAL
+            """
+        ) { args in
+            guard var i: SQLInterval = try args.get(0) else {
+                return nil
+            }
+            i.months += 1
+            return i
+        }
+        let i: SQLInterval? = try db.queryValue("VALUES add_month(INTERVAL '1-11' YEAR TO MONTH)")
+        #expect(i == SQLInterval(fields: .yearToMonth, months: 24))
+        #expect("\(i!)" == "INTERVAL '2-00' YEAR(2) TO MONTH")
+        #expect(try row(db, "VALUES add_month(CAST(NULL AS INTERVAL YEAR TO MONTH))")[0] == .null)
+
+        // A qualifier with precisions, and a result that's a value without the
+        // literal.
+        var got: [Value] = []
+        try db.createFunction(
+            external("seconds(i INTERVAL DAY(3) TO SECOND(2))", "INTERVAL HOUR(4)")
+        ) { args in
+            got = Array(args)
+            return "-49"
+        }
+        let r = try row(db, "VALUES seconds(INTERVAL '-100 04:05:06.5' DAY(3) TO SECOND(2))")
+        #expect(
+            got == [
+                .interval(SQLInterval(fields: .dayToSecond, microseconds: -8_654_706_500_000))
+            ])
+        #expect(r[0] == .interval(SQLInterval(fields: .hour, microseconds: -176_400_000_000)))
+    }
+
+    @Test func largeObjects() throws {
+        // A CLOB parameter accepts a character string, and a BLOB parameter a
+        // binary string.
+        try db.createFunction(external("clen(s CLOB)", "INTEGER")) {
+            (try $0.get(0) as String).count
+        }
+        try db.createFunction(external("blen(b BLOB)", "INTEGER")) {
+            (try $0.get(0) as [UInt8]).count
+        }
+        #expect(try db.queryValue("VALUES clen('abc')") as Int? == 3)
+        #expect(try db.queryValue("VALUES clen(CAST('héllo' AS VARCHAR(10)))") as Int? == 5)
+        #expect(try db.queryValue("VALUES blen(X'0102')") as Int? == 2)
+        #expect(try db.queryValue("VALUES blen(CAST(X'01' AS VARBINARY(10)))") as Int? == 1)
+    }
+
+    @Test func nonFiniteResults() throws {
+        // A result that isn't finite is out of range.
+        try db.createFunction(external("inf(n INTEGER)", "DOUBLE PRECISION")) { args in
+            try args.get(0) as Int == 0 ? Double.nan : Double.infinity
+        }
+        #expect(sqlstate { try db.query("VALUES inf(0)") } == "22003")
+        #expect(sqlstate { try db.query("VALUES inf(1)") } == "22003")
+    }
+
     @Test func errors() throws {
         try db.createFunction(external("fails(INTEGER)", "INTEGER")) { args in
             switch try args.get(0) as Int {

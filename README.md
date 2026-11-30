@@ -180,12 +180,37 @@ The arguments are the types of the parameters, and the result is cast to the
 return type. A function is only found when its arguments are the same types as
 its parameters (an `INTEGER` doesn't match a `SMALLINT` parameter), so a
 literal such as `1.23` (a `NUMERIC`) has to be cast:
-`no_pennies(CAST(1.23 AS DOUBLE PRECISION))`, and so does a `?` argument.
+`no_pennies(CAST(1.23 AS DOUBLE PRECISION))`, and so does a `?` argument
+(but a `CLOB` parameter accepts any character string, and a `BLOB` parameter
+any binary string).
 A datetime result is formatted for the return type, so a `Date` can be
 returned for a `DATE`, for example. A thrown `SQLError` fails the
 statement with its SQLSTATE, and any other error with `38000` (external
 routine exception). With `RETURNS NULL ON NULL INPUT`, the function isn't
 called when an argument is NULL, and the result is NULL.
+
+An `INTERVAL` argument is an `SQLInterval`, and an `INTERVAL` result can be an
+`SQLInterval` or a `String` (such as `"1-2"` or `"INTERVAL '1-2' YEAR TO MONTH"`):
+
+```swift
+try db.createFunction(
+    """
+    CREATE FUNCTION add_month(i INTERVAL YEAR TO MONTH)
+    RETURNS INTERVAL YEAR TO MONTH LANGUAGE C NO SQL EXTERNAL
+    """
+) { args in
+    guard var i: SQLInterval = try args.get(0) else {
+        return nil
+    }
+    i.months += 1
+    return i
+}
+
+let i: SQLInterval? = try db.queryValue("VALUES add_month(INTERVAL '1-11' YEAR TO MONTH)")
+print(i!) // INTERVAL '2-00' YEAR(2) TO MONTH
+```
+
+A `Double` result (or parameter) that's NaN or infinity is an error `22003`.
 
 A custom function is called while the statement that uses it is running, so it
 must not use the connection. It's kept until the connection is closed.
