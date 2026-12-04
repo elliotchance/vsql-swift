@@ -64,6 +64,10 @@ struct ValueTests {
         ("CAST(NULL AS INTEGER)", .null, .integer),
         ("CAST(NULL AS BOOLEAN)", .null, .boolean),
         ("CAST(NULL AS DATE)", .null, .date),
+        (#"JSON('{"a": [1, 2]}')"#, .text(#"{"a":[1,2]}"#), .json),
+        ("JSON('[true, \"x\"]')", .text(#"[true,"x"]"#), .json),
+        ("JSON('null')", .text("null"), .json),
+        ("JSON(CAST(NULL AS VARCHAR(10)))", .null, .json),
     ])
     func columnValues(expression: String, value: Value, type: SQLType) throws {
         let rows = try db.cursor("VALUES \(expression)")
@@ -72,6 +76,24 @@ struct ValueTests {
         #expect(row[0] == value)
         #expect(try row.get(0) as Value == value)
         #expect(try rows.next() == nil)
+    }
+
+    @Test func jsonColumn() throws {
+        let db = try Connection()
+        try db.execute("CREATE TABLE t (id INT, j JSON)")
+        try db.execute(#"INSERT INTO t VALUES (1, JSON('{"a": [1, 2]}'))"#)
+        try db.execute("INSERT INTO t VALUES (2, JSON('null'))")
+        try db.execute("INSERT INTO t VALUES (3, NULL)")
+        let rows = try db.cursor("SELECT j FROM t ORDER BY id")
+        #expect(rows.columns[0].type == .json)
+        #expect(rows.columns[0].type.name == "JSON")
+        #expect(rows.columns[0].isNullable)
+        #expect(rows.columns[0].length == nil)
+        var values: [String?] = []
+        while let row = try rows.next() {
+            values.append(try row.get(0))
+        }
+        #expect(values == [#"{"a":[1,2]}"#, "null", nil])
     }
 
     /// https://github.com/elliotchance/vsql/issues/697

@@ -271,12 +271,17 @@ is closed.
 | `TIME (WITH TIME ZONE)`          | `SQLTime`                                   |
 | `TIMESTAMP (WITH TIME ZONE)`     | `SQLTimestamp`, `Date`                      |
 | `INTERVAL ...`                   | `SQLInterval`                               |
+| `JSON`                           | `String` (the JSON text)                    |
 
 A `NULL` is only an `Optional`, and any column can be read as a `Value`.
 Arguments are sent as the SQL type of their `Value` (such as `BIGINT` for an
 `Int`, or `TIMESTAMP(6) WITH TIME ZONE` in UTC for a `Date`), which is cast to
 the type that they're used as. A `DECFLOAT` argument is a
 `Value.decFloat("1.5E+20")`.
+
+A `JSON` value is read as its JSON text, such as `{"a":[1,2]}` (the JSON null is
+`"null"`, not `nil`). A string can't be stored in a `JSON` column, it's parsed
+with `JSON('...')` in SQL.
 
 A `Date` is an instant, so a `TIMESTAMP` without a time zone is read as UTC.
 `SQLTimestamp(date, offset: minutes)` is a `Date` in another time zone (or

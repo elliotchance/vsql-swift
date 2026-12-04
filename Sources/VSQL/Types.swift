@@ -22,6 +22,8 @@ public enum SQLType: Hashable, Sendable, CustomStringConvertible {
     case timeWithTimeZone
     case timestamp
     case timestampWithTimeZone
+    /// A JSON value, which is read as its JSON text (such as `{"a":[1,2]}`).
+    case json
     /// An INTERVAL, such as INTERVAL YEAR TO MONTH.
     case interval(IntervalFields)
     /// A data type code that isn't known.
@@ -49,6 +51,7 @@ public enum SQLType: Hashable, Sendable, CustomStringConvertible {
         case SQL_TYPE_TIME_WITH_TIMEZONE: self = .timeWithTimeZone
         case SQL_TYPE_TIMESTAMP: self = .timestamp
         case SQL_TYPE_TIMESTAMP_WITH_TIMEZONE: self = .timestampWithTimeZone
+        case SQL_JSON: self = .json
         default:
             if let fields = IntervalFields(code: code) {
                 self = .interval(fields)
@@ -81,6 +84,7 @@ public enum SQLType: Hashable, Sendable, CustomStringConvertible {
         case .timeWithTimeZone: return "TIME WITH TIME ZONE"
         case .timestamp: return "TIMESTAMP"
         case .timestampWithTimeZone: return "TIMESTAMP WITH TIME ZONE"
+        case .json: return "JSON"
         case .interval(let fields): return "INTERVAL \(fields)"
         case .other: return "UNKNOWN"
         }
