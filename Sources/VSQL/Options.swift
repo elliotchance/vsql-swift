@@ -25,8 +25,7 @@ public struct ConnectionOptions: Hashable, Sendable {
     /// ``Connection/transaction(isolation:readOnly:_:)`` without one. The
     /// default is SERIALIZABLE.
     ///
-    /// READ UNCOMMITTED makes every statement read only, and can't connect to
-    /// a new file or `:memory:` (08001, vsql#1947).
+    /// READ UNCOMMITTED makes every statement read only.
     public var isolationLevel: IsolationLevel?
 
     /// The number of pages of the file that are kept in memory. Zero keeps

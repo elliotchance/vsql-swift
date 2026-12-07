@@ -8,16 +8,12 @@ import Testing
 final class TempPath: Sendable {
     let path: String
 
-    init() {
-        // libvsql doesn't open a path that's longer than 128 bytes, and the
-        // temporary folder of an app in the iOS Simulator is longer than that
-        // already, so the tests use /tmp of the Mac instead.
-        #if targetEnvironment(simulator)
-            let folder = URL(fileURLWithPath: "/tmp")
-        #else
-            let folder = FileManager.default.temporaryDirectory
-        #endif
-        path = folder.appendingPathComponent("vsql-swift-test-\(UUID().uuidString).vsql").path
+    /// The file name is made longer by padding characters, to test long
+    /// paths.
+    init(padding: Int = 0) {
+        let name =
+            "vsql-swift-test-\(UUID().uuidString)\(String(repeating: "x", count: padding)).vsql"
+        path = FileManager.default.temporaryDirectory.appendingPathComponent(name).path
     }
 
     deinit {
