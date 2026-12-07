@@ -62,14 +62,15 @@ struct OptionsTests {
     }
 
     @Test func readUncommitted() throws {
-        // READ UNCOMMITTED can't connect to a new file (vsql#1947).
+        // A new file. Statements, and transactions without an isolation level,
+        // are READ UNCOMMITTED, so they're read only.
         let path = TempPath()
-        try Connection(path: path.path).execute("CREATE TABLE foo (x INTEGER)")
-
-        // Statements, and transactions without an isolation level, are READ
-        // UNCOMMITTED, so they're read only.
         let db = try Connection(
             path: path.path, options: ConnectionOptions(isolationLevel: .readUncommitted))
+        #expect(sqlstate { try db.execute("CREATE TABLE foo (x INTEGER)") } == "25006")
+        try db.transaction(isolation: .readCommitted) { db in
+            try db.execute("CREATE TABLE foo (x INTEGER)")
+        }
         #expect(sqlstate { try db.execute("INSERT INTO foo (x) VALUES (1)") } == "25006")
         #expect(
             sqlstate {
@@ -79,5 +80,11 @@ struct OptionsTests {
             try db.execute("INSERT INTO foo (x) VALUES (1)")
         }
         #expect(try db.queryValue("SELECT COUNT(*) FROM foo") as Int? == 1)
+    }
+
+    @Test func readUncommittedMemory() throws {
+        let db = try Connection(options: ConnectionOptions(isolationLevel: .readUncommitted))
+        #expect(try db.queryValue("VALUES 1") as Int? == 1)
+        #expect(sqlstate { try db.execute("CREATE TABLE foo (x INTEGER)") } == "25006")
     }
 }

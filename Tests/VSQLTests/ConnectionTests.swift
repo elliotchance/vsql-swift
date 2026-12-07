@@ -443,6 +443,16 @@ struct ConnectionTests {
         #expect(try Connection(path: path.path).queryValue("SELECT x FROM foo") == "saved")
     }
 
+    @Test func longPath() throws {
+        // The path is longer than 128 bytes, but its lock files (such as
+        // ".vsql.isolation.queue") must fit in the 260 characters of a Windows
+        // path.
+        let path = TempPath(padding: 80)
+        #expect(path.path.utf8.count > 128)
+        try Connection(path: path.path).execute("CREATE TABLE foo (x INTEGER)")
+        #expect(try Connection(path: path.path).queryValue("SELECT COUNT(*) FROM foo") as Int? == 0)
+    }
+
     @Test func memoryDatabasesAreSeparate() throws {
         let a = try Connection()
         let b = try Connection()

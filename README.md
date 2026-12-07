@@ -152,8 +152,7 @@ let db = try Connection(
 
 A value that vsql doesn't accept, such as a negative timeout, is an error
 `HY024` when the connection is opened. `READ UNCOMMITTED` makes every
-statement read only, and can't connect to a new file or memory yet
-([vsql#1947](https://github.com/elliotchance/vsql/issues/1947)).
+statement read only.
 
 ## Custom functions
 
@@ -341,9 +340,6 @@ let folder = try FileManager.default.url(
     for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
 let db = try Connection(url: folder.appendingPathComponent("app.vsql"))
 ```
-
-A path can't be longer than 128 bytes, which is enough on a device, but not in
-the iOS Simulator, where the app's container is in a much longer folder.
 
 The first build compiles libvsql, which takes about 15 seconds
 (or a couple of minutes with optimizations).
